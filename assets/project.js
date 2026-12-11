@@ -6,37 +6,13 @@ const topbar = document.getElementById("navbar");
 const players = new Set();
 const navItems = new Map();
 let cancelFilmStart;
-let supportsRanges;
-const wholeVideos = new Map();
-
-function wholeVideo(url, response) {
-  if (!wholeVideos.has(url)) {
-    const file = (response ? Promise.resolve(response) : fetch(url))
-      .then(reply => {
-        if (!reply.ok) throw Error("Could not load video");
-        return reply.blob();
-      })
-      .then(blob => URL.createObjectURL(blob))
-      .catch(error => { wholeVideos.delete(url); throw error; });
-    wholeVideos.set(url, file);
-  }
-  return wholeVideos.get(url);
+const ASSET_REV = "v=2";
+function assetUrl(url) {
+  if (!url || !location.protocol.startsWith("http") || /^(?:data:|blob:|https?:)/i.test(url)) return url;
+  return url + (url.includes("?") ? "&" : "?") + ASSET_REV;
 }
-
 async function playbackSource(url) {
-  if (!/^https?:$/.test(location.protocol)) return url;
-  if (supportsRanges === undefined) {
-    supportsRanges = true;
-    fetch(url, {headers: {Range: "bytes=0-0"}}).then(reply => {
-      if (reply.status === 200) {
-        supportsRanges = false;
-        wholeVideo(url, reply).catch(() => {});
-      } else if (reply.body) {
-        reply.body.cancel().catch(() => {});
-      }
-    }).catch(() => {});
-  }
-  return supportsRanges ? url : wholeVideo(url);
+  return assetUrl(url);
 }
 
 const elem = (name, cls, text) => {
@@ -54,7 +30,7 @@ function button(label, cls) {
 
 function image(source, alt) {
   const node = elem("img");
-  node.src = source;
+  node.src = assetUrl(source);
   node.alt = alt || "";
   node.loading = "lazy";
   node.decoding = "async";
@@ -67,9 +43,44 @@ function shortTime(seconds) {
 }
 
 function stopOthers(active) {
-  for (const player of players) if (player !== active) player.pause();
+  for (const player of players) if (player !== active) player.autoPause();
   const film = document.getElementById("film-video");
   if (film && film !== active) { cancelFilmStart?.(); film.pause(); }
+}
+
+let viewportSyncTimer = 0;
+function scheduleViewportSync(delay = 110) {
+  clearTimeout(viewportSyncTimer);
+  viewportSyncTimer = setTimeout(syncViewportPlayers, delay);
+}
+
+function syncViewportPlayers() {
+  const film = document.getElementById("film-video");
+  if (film && !film.paused) {
+    for (const p of players) p.autoPause();
+    return;
+  }
+  const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+  const center = vh * 0.5;
+  const eligible = [];
+  for (const p of players) {
+    if (p.disposed) continue;
+    if (!p.inView) {
+      p.autoPause();
+      continue;
+    }
+    if (p.userPaused) continue;
+    const rect = p.root.getBoundingClientRect();
+    const mid = rect.top + rect.height * 0.5;
+    const dist = Math.abs(mid - center);
+    eligible.push({p, dist, ratio: p.viewRatio});
+  }
+  eligible.sort((a, b) => a.dist - b.dist || b.ratio - a.ratio);
+  const maxConcurrent = 2;
+  eligible.forEach((item, idx) => {
+    if (idx < maxConcurrent) item.p.autoPlay();
+    else item.p.autoPause();
+  });
 }
 
 function navLink(id, text) {
@@ -82,18 +93,15 @@ function navLink(id, text) {
 let chapterCounter = 0;
 function chapter(id, title) {
   chapterCounter += 1;
-  const bandClass = chapterCounter % 2 === 1 ? "band-tint" : "band-white";
+  const bandClass = chapterCounter % 2 === 1 ? "band-soft" : "band-white";
   const outer = elem("section", "chapter section-band " + bandClass);
   outer.id = id;
   const inner = elem("div", "page-width");
   const head = elem("div", "chapter-head");
-  const titleBlock = elem("div", "chapter-title-block");
-  const num = elem("p", "chapter-index", String(chapterCounter).padStart(2, "0"));
   const h = elem("h2", "", title);
   h.id = id + "-heading";
   outer.setAttribute("aria-labelledby", h.id);
-  titleBlock.append(num, h);
-  head.append(titleBlock);
+  head.append(h);
   inner.append(head);
   outer.append(inner);
   target.append(outer);
@@ -134,11 +142,13 @@ class Player {
     this.visual = visual;
     this.clip = clip;
     this.name = name;
-    this.root = elem("div", "stage");
+    this.root = elem("div", "stage stage-barless");
+    this.root.__player = this;
     this.root.append(visual);
     this.movie = elem("video", "decode");
     const movie = this.movie;
     movie.muted = true;
+    movie.loop = true;
     movie.playsInline = true;
     movie.defaultPlaybackRate = clip.playbackRate || 1;
     movie.preload = "none";
@@ -147,30 +157,12 @@ class Player {
     Object.assign(movie.style, {width: "1px", height: "1px", opacity: "0", position: "absolute", top: "0", left: "0", pointerEvents: "none"});
     this.root.append(movie);
 
-    const transport = elem("div", "transport");
-    this.toggle = button("", "toggle");
-    this.seek = elem("input");
-    this.seek.type = "range";
-    this.seek.min = 0;
-    this.seek.max = clip.frames - 1;
-    this.seek.value = 0;
-    this.seek.step = 1;
-    this.seek.setAttribute("aria-label", name + " timeline");
-    this.clock = elem("output");
-    this.clock.setAttribute("aria-live", "off");
-    this.bufBadge = elem("span", "buffer-pill", "Loading…");
+    this.pauseBadge = elem("div", "stage-pause-badge");
+    this.pauseBadge.setAttribute("aria-hidden", "true");
+    this.pauseBadge.append(elem("i", "play-icon"));
+    this.bufBadge = elem("span", "stage-buffer-pill", "Loading…");
     this.bufBadge.setAttribute("aria-hidden", "true");
-    const expand = button("", "expand");
-    expand.setAttribute("aria-label", "Full screen: " + name);
-    expand.title = "Full screen";
-    expand.append(elem("i", "expand-icon"));
-    if (!document.fullscreenEnabled) expand.hidden = true;
-    expand.addEventListener("click", () => {
-      const op = document.fullscreenElement ? document.exitFullscreen() : this.root.requestFullscreen();
-      op?.catch(() => {});
-    });
-    transport.append(this.toggle, this.seek, this.bufBadge, this.clock, expand);
-    this.root.append(transport);
+    this.root.append(this.pauseBadge, this.bufBadge);
 
     this.preparing = null;
     this.posterStarted = false;
@@ -182,6 +174,9 @@ class Player {
     this.pending = null;
     this.request = 0;
     this.generation = 0;
+    this.inView = false;
+    this.viewRatio = 0;
+    this.userPaused = false;
     this.poster = new Image();
     this.poster.decoding = "async";
     this.poster.onload = () => { if (!this.disposed && movie.readyState < 2) this.paint(this.poster, 0); };
@@ -194,12 +189,10 @@ class Player {
     const markBuf = () => {
       clearTimeout(this.bufTimer);
       this.bufTimer = setTimeout(() => {
-        if (!this.disposed) this.root.classList.add("is-buffering");
-      }, 200);
+        if (!this.disposed && !this.userPaused) this.root.classList.add("is-buffering");
+      }, 260);
     };
 
-    this.toggle.addEventListener("click", () => movie.paused ? this.play() : this.pause());
-    this.seek.addEventListener("input", () => this.jump(Number(this.seek.value)));
     movie.addEventListener("loadedmetadata", () => {
       movie.playbackRate = movie.defaultPlaybackRate;
       if (this.pending !== null) this.jump(this.pending);
@@ -209,21 +202,31 @@ class Player {
     movie.addEventListener("waiting", markBuf);
     movie.addEventListener("seeking", markBuf);
     movie.addEventListener("seeked", () => { clearBuf(); this.drawCurrent(); });
-    movie.addEventListener("playing", () => { clearBuf(); this.setButton(true); this.animate(); });
-    movie.addEventListener("pause", () => { clearBuf(); this.setButton(false); this.drawCurrent(); });
-    movie.addEventListener("ended", () => { clearBuf(); this.setButton(false); this.drawCurrent(); });
+    movie.addEventListener("playing", () => {
+      clearBuf();
+      this.root.classList.add("is-playing");
+      this.root.classList.remove("is-user-paused");
+      this.animate();
+    });
+    movie.addEventListener("pause", () => {
+      clearBuf();
+      this.root.classList.remove("is-playing");
+      this.root.classList.toggle("is-user-paused", this.userPaused);
+      this.drawCurrent();
+    });
+    movie.addEventListener("ended", () => { clearBuf(); this.drawCurrent(); });
     movie.addEventListener("error", () => {
       if (!this.disposed) {
         const msg = elem("p", "error", "This video could not be opened.");
         this.root.append(msg);
       }
     });
-    this.setButton(false);
-    this.readout(0);
+
     players.add(this);
     this.settleTimer = 0;
-    this.autoWarmTimer = 0;
 
+    // Pre-warm lightweight poster 900px ahead; pre-warm ~48KB +faststart metadata 260px ahead;
+    // reserve full preload="auto" bandwidth strictly for currently visible playing viewport stages!
     if ("IntersectionObserver" in window) {
       this.posterObserve = new IntersectionObserver(ent => {
         if (ent.some(v => v.isIntersecting)) {
@@ -232,37 +235,37 @@ class Player {
         }
       }, {rootMargin: "900px 0px"});
       this.posterObserve.observe(this.root);
+
+      this.approachObserve = new IntersectionObserver(ent => {
+        if (ent.some(v => v.isIntersecting)) {
+          clearTimeout(this.settleTimer);
+          this.settleTimer = setTimeout(() => {
+            if (!this.disposed) this.load("metadata").catch(() => {});
+          }, 120);
+          this.approachObserve.disconnect();
+        }
+      }, {rootMargin: "260px 0px"});
+      this.approachObserve.observe(this.root);
     } else {
       this.ensurePoster();
     }
 
-    const warm = () => {
-      this.ensurePoster();
-      this.load("auto").catch(() => {});
-    };
-    this.root.addEventListener("pointerenter", warm, {passive: true, once: true});
-    this.root.addEventListener("touchstart", warm, {passive: true, once: true});
-    this.root.addEventListener("focusin", warm, {once: true});
-
     this.observe = new IntersectionObserver(ent => {
       ent.forEach(v => {
-        clearTimeout(this.settleTimer);
-        clearTimeout(this.autoWarmTimer);
         if (v.isIntersecting) {
           this.ensurePoster();
-          this.settleTimer = setTimeout(() => {
-            if (!this.disposed) this.load("metadata").catch(() => {});
-          }, 240);
-          if (v.intersectionRatio >= 0.35) {
-            this.autoWarmTimer = setTimeout(() => {
-              if (!this.disposed) this.load("auto").catch(() => {});
-            }, 480);
-          }
-        } else if (!movie.paused) {
-          this.pause();
+          this.viewRatio = v.intersectionRatio;
+          this.inView = v.intersectionRatio >= 0.22;
+          scheduleViewportSync(90);
+        } else {
+          this.inView = false;
+          this.viewRatio = 0;
+          if (!movie.paused) this.autoPause();
+          if (movie.preload === "auto" && movie.readyState < 4) movie.preload = "metadata";
+          scheduleViewportSync(60);
         }
       });
-    }, {rootMargin: "120px 0px", threshold: [0.12, 0.4]});
+    }, {rootMargin: "80px 0px", threshold: [0, 0.12, 0.22, 0.45, 0.7]});
     this.observe.observe(this.root);
   }
   ensurePoster() {
@@ -287,22 +290,6 @@ class Player {
     }).catch(error => { this.preparing = null; throw error; });
     return this.preparing;
   }
-  setButton(active) {
-    this.toggle.replaceChildren(elem("i", active ? "pause-icon" : "play-icon"));
-    this.toggle.setAttribute("aria-label", (active ? "Pause " : "Play ") + this.name);
-    this.toggle.title = active ? "Pause" : "Play";
-  }
-  readout(frame) {
-    this.seek.value = String(frame);
-    const maxF = Math.max(1, this.clip.frames - 1);
-    const pct = Math.min(100, Math.max(0, (frame / maxF) * 100));
-    this.seek.style.setProperty("--progress", pct.toFixed(2) + "%");
-    const rate = this.movie.defaultPlaybackRate || 1;
-    const cur = shortTime(frame / this.clip.fps / rate);
-    const tot = shortTime(this.clip.frames / this.clip.fps / rate);
-    this.seek.setAttribute("aria-valuetext", cur);
-    this.clock.textContent = cur + " / " + tot;
-  }
   register(painter) {
     this.painters.push(painter);
     if (this.movie.readyState >= 2) this.drawCurrent();
@@ -311,7 +298,6 @@ class Player {
   paint(source, frame) {
     if (this.disposed) return;
     this.frame = frame;
-    this.readout(frame);
     this.painters.forEach(fn => fn(source));
     if (this.frameEvent) this.frameEvent(frame);
   }
@@ -331,42 +317,69 @@ class Player {
     loop();
   }
   jump(frame) {
-    this.load("auto").catch(() => {});
     const i = Math.min(this.clip.frames - 1, Math.max(0, Math.round(frame)));
     this.pending = i;
-    this.readout(i);
+    this.load("auto").then(() => {
+      if (this.disposed) return;
+      if (this.movie.readyState >= 1 && this.pending !== null) {
+        const targetFrame = this.pending;
+        this.pending = null;
+        this.movie.currentTime = (targetFrame + 0.15) / this.clip.fps;
+      }
+    }).catch(() => {});
     if (this.movie.readyState >= 1) {
       this.pending = null;
       this.movie.currentTime = (i + 0.15) / this.clip.fps;
     }
   }
-  async play() {
+  async autoPlay() {
+    if (this.disposed || this.userPaused || !this.movie.paused) return;
     const ticket = ++this.playRequest;
-    stopOthers(this);
-    this.toggle.setAttribute("aria-busy", "true");
+    try {
+      await this.load("auto");
+      if (this.disposed || this.userPaused || ticket !== this.playRequest) return;
+      await this.movie.play();
+    } catch {
+      /* Browser autoplay policy or interrupted load */
+    }
+  }
+  autoPause() {
+    ++this.playRequest;
+    if (!this.movie.paused) this.movie.pause();
+  }
+  async play() {
+    this.userPaused = false;
+    this.root.classList.remove("is-user-paused");
+    const film = document.getElementById("film-video");
+    if (film && !film.paused) { cancelFilmStart?.(); film.pause(); }
+    const ticket = ++this.playRequest;
     try {
       await this.load("auto");
       if (this.disposed || ticket !== this.playRequest) return;
-      if (this.movie.ended || this.frame >= this.clip.frames - 1) this.jump(0);
+      if (this.movie.ended) this.jump(0);
       await this.movie.play();
-    } catch (e) {
-      if (!this.disposed && e.name !== "AbortError") this.setButton(false);
-    } finally {
-      if (ticket === this.playRequest) this.toggle.removeAttribute("aria-busy");
+    } catch {
+      /* Ignore interrupted play */
     }
+    scheduleViewportSync(80);
   }
   pause() {
+    this.userPaused = true;
     ++this.playRequest;
-    this.toggle.removeAttribute("aria-busy");
+    this.root.classList.add("is-user-paused");
     this.movie.pause();
+  }
+  toggleUserPlay() {
+    if (this.movie.paused) this.play();
+    else this.pause();
   }
   dispose() {
     this.disposed = true;
     this.generation++;
     clearTimeout(this.settleTimer);
-    clearTimeout(this.autoWarmTimer);
     clearTimeout(this.bufTimer);
     this.posterObserve?.disconnect();
+    this.approachObserve?.disconnect();
     this.observe.disconnect();
     this.movie.pause();
     this.movie.removeAttribute("src");
@@ -434,8 +447,7 @@ function paired(clip, items, layout, name, onFrame, boxOffset) {
     if (item.ref) {
       const col = elem("div", "variant-column");
       const ref = elem("div", "ref-tile");
-      const label = elem("div");
-      label.append(elem("strong", "", item.ref.title || "Reference"), document.createTextNode(item.ref.caption || ""));
+      const label = elem("span", "ref-caption", item.ref.caption || item.label || "");
       ref.append(image(item.ref.image, item.ref.alt), label);
       col.append(ref, panel.root);
       visual.append(col);
@@ -468,12 +480,89 @@ function paired(clip, items, layout, name, onFrame, boxOffset) {
     panels.push(panel);
     last = panel;
   }
-  if (boxOffset !== undefined) editDividers(player, panels, items, boxOffset);
+  if (boxOffset !== undefined) {
+    editDividers(player, panels, items, boxOffset);
+  } else {
+    visual.addEventListener("click", e => {
+      if (e.target.closest("button, a, select, input, label, summary, details, .ref-tile, .assignments")) return;
+      player.toggleUserPlay();
+    });
+  }
   return {player, last, panels};
 }
 
+function bindWipeAndClickPause(surface, line, getPct, setPct, onTogglePlay, ariaLabel) {
+  line.tabIndex = 0;
+  line.setAttribute("role", "slider");
+  line.setAttribute("aria-valuemin", "4");
+  line.setAttribute("aria-valuemax", "96");
+  line.setAttribute("aria-valuenow", String(Math.round(getPct())));
+  if (ariaLabel) line.setAttribute("aria-label", ariaLabel);
+
+  line.addEventListener("keydown", e => {
+    if (e.key === "ArrowLeft") { e.preventDefault(); setPct(Math.max(4, getPct() - 4)); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); setPct(Math.min(96, getPct() + 4)); }
+    else if (e.key === " " || e.key === "Enter") { e.preventDefault(); onTogglePlay(); }
+  });
+
+  let down = false;
+  let dragging = false;
+  let startX = 0;
+  let startedNearLine = false;
+
+  const pctAt = clientX => {
+    const rect = surface.getBoundingClientRect();
+    if (!rect.width) return getPct();
+    return Math.min(96, Math.max(4, ((clientX - rect.left) / rect.width) * 100));
+  };
+
+  surface.addEventListener("pointermove", e => {
+    if (!down) {
+      const rect = surface.getBoundingClientRect();
+      if (rect.width) {
+        const lineX = rect.left + (getPct() / 100) * rect.width;
+        surface.classList.toggle("near-divider", Math.abs(e.clientX - lineX) <= 24);
+      }
+      return;
+    }
+    if (!dragging && Math.abs(e.clientX - startX) > 5) {
+      dragging = true;
+    }
+    if (dragging) {
+      setPct(pctAt(e.clientX));
+    }
+  });
+
+  surface.addEventListener("pointerdown", e => {
+    if (e.button && e.button !== 0) return;
+    if (e.target.closest("button, a, select")) return;
+    const rect = surface.getBoundingClientRect();
+    const lineX = rect.left + (getPct() / 100) * rect.width;
+    down = true;
+    startX = e.clientX;
+    startedNearLine = Math.abs(e.clientX - lineX) <= 26;
+    dragging = startedNearLine;
+    surface.setPointerCapture?.(e.pointerId);
+    if (dragging) setPct(pctAt(e.clientX));
+  });
+
+  const finishPointer = e => {
+    if (!down) return;
+    const wasClick = !dragging && !startedNearLine && Math.abs((e.clientX ?? startX) - startX) <= 5;
+    down = false;
+    dragging = false;
+    if (wasClick && e.type === "pointerup") {
+      onTogglePlay();
+    }
+  };
+  surface.addEventListener("pointerup", finishPointer);
+  surface.addEventListener("pointercancel", finishPointer);
+  surface.addEventListener("pointerleave", () => { if (!down) surface.classList.remove("near-divider"); });
+}
+
 function editDividers(player, panels, items, offset) {
-  const split = {value: 44, source: null}, ranges = [];
+  const split = {value: 44, source: null};
+  const lines = [];
   function paint(src) {
     split.source = src;
     const p = split.value / 100;
@@ -482,28 +571,27 @@ function editDividers(player, panels, items, offset) {
     });
   }
   function move(value) {
-    split.value = Number(value);
+    split.value = Math.min(96, Math.max(4, Number(value)));
     panels.forEach((p, i) => {
-      p.surface.style.setProperty("--split", value + "%");
-      ranges[i].value = value;
-      ranges[i].setAttribute("aria-valuetext", value + " percent object boxes");
+      p.surface.style.setProperty("--split", split.value.toFixed(1) + "%");
+      lines[i]?.setAttribute("aria-valuenow", String(Math.round(split.value)));
     });
     if (split.source) paint(split.source);
   }
   panels.forEach(({surface}, i) => {
     surface.classList.add("edit-wipe");
     const line = elem("span", "wipe-line");
-    line.setAttribute("aria-hidden", "true");
     line.append(elem("b"));
-    const r = elem("input");
-    r.type = "range";
-    r.min = 0;
-    r.max = 100;
-    r.step = 1;
-    r.setAttribute("aria-label", "Object boxes divider for " + items[i].label);
-    r.addEventListener("input", () => move(r.value));
-    ranges.push(r);
-    surface.append(line, r);
+    lines.push(line);
+    surface.append(line);
+    bindWipeAndClickPause(
+      surface,
+      line,
+      () => split.value,
+      move,
+      () => player.toggleUserPlay(),
+      "Object boxes divider for " + items[i].label
+    );
   });
   move(split.value);
   player.register(paint);
@@ -512,7 +600,7 @@ function editDividers(player, panels, items, offset) {
 function wipePlayer(entry) {
   const clip = entry.clip, visual = elem("div", "visual wipe");
   const modes = entry.comparisons || [{title: "Coarse model", tile: 1}];
-  let mode = modes[0], lastSource = null;
+  let mode = modes[0], lastSource = null, splitPct = 45;
   const canvas = elem("canvas");
   canvas.width = clip.tileWidth;
   canvas.height = clip.tileHeight;
@@ -521,44 +609,49 @@ function wipePlayer(entry) {
   const line = elem("div", "wipe-line"), handle = elem("b");
   handle.setAttribute("aria-hidden", "true");
   line.append(handle);
-  const range = elem("input");
-  range.type = "range";
-  range.min = "0";
-  range.max = "100";
-  range.value = "45";
-  visual.append(canvas, source, output, line, range);
+  visual.append(canvas, source, output, line);
   const player = new Player(visual, clip, null, entry.title);
   function render(src) {
     lastSource = src;
-    const portion = Number(range.value) / 100;
+    const portion = splitPct / 100;
     drawSplitTiles(canvas, src, clip, mode.tile, 0, portion);
-    visual.style.setProperty("--split", range.value + "%");
-    range.setAttribute("aria-valuetext", range.value + " percent " + mode.title);
+    visual.style.setProperty("--split", splitPct.toFixed(1) + "%");
+    line.setAttribute("aria-valuenow", String(Math.round(splitPct)));
     source.hidden = portion < 0.14;
     output.hidden = portion > 0.86;
+  }
+  function setSplitPct(nextPct) {
+    splitPct = Math.min(96, Math.max(4, nextPct));
+    if (lastSource) render(lastSource);
   }
   function selectMode(next) {
     mode = next;
     source.textContent = mode.title;
     canvas.setAttribute("aria-label", mode.title + " and generated view from the same camera");
-    range.setAttribute("aria-label", "Position of the " + (mode.title === "DUVF" ? "DUVF" : mode.title.toLowerCase()) + " divider");
+    line.setAttribute("aria-label", "Position of the " + (mode.title === "DUVF" ? "DUVF" : mode.title.toLowerCase()) + " divider");
     if (lastSource) render(lastSource);
   }
   if (modes.length > 1) {
-    const picker = elem("select");
-    picker.setAttribute("aria-label", "Geometry input");
-    modes.forEach((m, i) => {
-      const opt = elem("option", "", m.title);
-      opt.value = String(i);
-      picker.append(opt);
+    const seg = elem("div", "geometry-choice");
+    seg.setAttribute("role", "group");
+    seg.setAttribute("aria-label", "Proxy view");
+    const segLabel = elem("span", "geometry-label", "Proxy view");
+    const track = elem("div", "seg-pills");
+    const btns = modes.map((m, i) => {
+      const b = button(m.title, "seg-pill");
+      b.setAttribute("aria-pressed", String(i === 0));
+      b.addEventListener("click", () => {
+        btns.forEach((x, idx) => x.setAttribute("aria-pressed", String(idx === i)));
+        selectMode(m);
+      });
+      track.append(b);
+      return b;
     });
-    picker.addEventListener("change", () => selectMode(modes[Number(picker.value)]));
-    const label = elem("label", "geometry-choice");
-    label.append(document.createTextNode("Proxy view"), picker);
-    player.modePicker = label;
+    seg.append(segLabel, track);
+    player.modePicker = seg;
   }
   selectMode(mode);
-  range.addEventListener("input", () => { if (lastSource) render(lastSource); });
+  bindWipeAndClickPause(visual, line, () => splitPct, setSplitPct, () => player.toggleUserPlay(), "Split comparison divider");
   player.register(render);
   return player;
 }
@@ -578,12 +671,12 @@ function mountAmbientHero(hero) {
 
   // 24.0s seamless crossfade loop (4 x 6.0s): optical 1.0s fades occur at 5..6s, 11..12s, 17..18s, and 23..24s!
   const scenes = [
-    {name: "Courtyard & tea room", seek: 0.04, winStart: 0.0, winEnd: 5.5},
-    {name: "Classical courtyard", seek: 6.0, winStart: 5.5, winEnd: 11.5},
-    {name: "Modern residence", seek: 12.0, winStart: 11.5, winEnd: 17.5},
-    {name: "Cast-iron loft", seek: 18.0, winStart: 17.5, winEnd: 23.5},
+    {name: "Courtyard & tea room", short: "Courtyard", seek: 0.04, winStart: 0.0, winEnd: 5.5},
+    {name: "Classical courtyard", short: "Classical Hall", seek: 6.0, winStart: 5.5, winEnd: 11.5},
+    {name: "Modern residence", short: "Modern Home", seek: 12.0, winStart: 11.5, winEnd: 17.5},
+    {name: "Cast-iron loft", short: "Cast-Iron Loft", seek: 18.0, winStart: 17.5, winEnd: 23.5},
   ];
-  let splitRatio = 0.46;
+  let splitRatio = 0.52;
   let userPaused = false;
   let activeSource = null;
 
@@ -609,20 +702,36 @@ function mountAmbientHero(hero) {
     if (!totalW || !totalH) return;
     activeSource = source;
     const halfW = totalW / 2;
-    if (canvas.width !== halfW || canvas.height !== totalH) {
-      canvas.width = halfW;
-      canvas.height = totalH;
+    const rect = mediaEl.getBoundingClientRect();
+    const targetAspect = (rect.width > 0 && rect.height > 0) ? (rect.width / rect.height) : (4 / 3);
+    const cw = 960;
+    const ch = Math.max(500, Math.min(760, Math.round(cw / targetAspect)));
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = cw;
+      canvas.height = ch;
     }
-    const cw = canvas.width, ch = canvas.height;
+
+    // Object-fit cover crop biased slightly upward (0.32) so architecture & Object Box pills stay clear above footer
+    const srcAspect = halfW / totalH;
+    let sx = 0, sy = 0, sw = halfW, sh = totalH;
+    if (targetAspect > srcAspect) {
+      sh = halfW / targetAspect;
+      sy = (totalH - sh) * 0.32;
+    } else {
+      sw = totalH * targetAspect;
+      sx = (halfW - sw) * 0.5;
+    }
+
     const ctx = getFastCtx(canvas);
     const splitDst = Math.round(cw * splitRatio);
-    const splitSrc = halfW * splitRatio;
+    const splitSw = sw * splitRatio;
     if (splitDst > 0) {
-      ctx.drawImage(source, 0, 0, splitSrc, totalH, 0, 0, splitDst, ch);
+      ctx.drawImage(source, sx, sy, splitSw, sh, 0, 0, splitDst, ch);
     }
     if (splitDst < cw) {
-      ctx.drawImage(source, halfW + splitSrc, 0, halfW - splitSrc, totalH, splitDst, 0, cw - splitDst, ch);
+      ctx.drawImage(source, halfW + sx + splitSw, sy, sw - splitSw, sh, splitDst, 0, cw - splitDst, ch);
     }
+    mediaEl.classList.add("canvas-ready");
     if (fadeStartMs > 0) {
       const elapsed = performance.now() - fadeStartMs;
       if (elapsed < FADE_DUR_MS && fadeSnap.width === cw && fadeSnap.height === ch) {
@@ -650,8 +759,24 @@ function mountAmbientHero(hero) {
     if (activeSource) paintHero(activeSource);
   }
 
-  // Pointer drag across the hero media stage
+  // Pointer drag on divider/horizontal swipe + clean click-to-pause on hero media stage
+  let pointerActive = false;
   let dragging = false;
+  let downX = 0;
+  let startedNearHandle = false;
+  function toggleHeroPause() {
+    if (reel.paused) {
+      userPaused = false;
+      if (pauseBtn) pauseBtn.textContent = "Pause";
+      mediaEl.classList.remove("is-user-paused");
+      reel.play().catch(() => {});
+    } else {
+      userPaused = true;
+      if (pauseBtn) pauseBtn.textContent = "Play";
+      mediaEl.classList.add("is-user-paused");
+      reel.pause();
+    }
+  }
   function pointerUpdate(clientX) {
     const rect = mediaEl.getBoundingClientRect();
     if (!rect.width) return;
@@ -659,14 +784,27 @@ function mountAmbientHero(hero) {
   }
   mediaEl.addEventListener("pointerdown", e => {
     if (e.button && e.button !== 0) return;
-    dragging = true;
+    const rect = mediaEl.getBoundingClientRect();
+    const splitX = rect.left + splitRatio * rect.width;
+    pointerActive = true;
+    downX = e.clientX;
+    startedNearHandle = Math.abs(e.clientX - splitX) <= 26;
+    dragging = startedNearHandle;
     mediaEl.setPointerCapture?.(e.pointerId);
-    pointerUpdate(e.clientX);
-  });
-  mediaEl.addEventListener("pointermove", e => {
     if (dragging) pointerUpdate(e.clientX);
   });
-  const endDrag = () => { dragging = false; };
+  mediaEl.addEventListener("pointermove", e => {
+    if (!pointerActive) return;
+    if (!dragging && Math.abs(e.clientX - downX) > 5) dragging = true;
+    if (dragging) pointerUpdate(e.clientX);
+  });
+  const endDrag = e => {
+    if (!pointerActive) return;
+    const wasClick = !dragging && !startedNearHandle && Math.abs((e.clientX ?? downX) - downX) <= 5;
+    pointerActive = false;
+    dragging = false;
+    if (wasClick && e.type === "pointerup") toggleHeroPause();
+  };
   mediaEl.addEventListener("pointerup", endDrag);
   mediaEl.addEventListener("pointercancel", endDrag);
   handleEl.addEventListener("keydown", e => {
@@ -674,7 +812,7 @@ function mountAmbientHero(hero) {
     else if (e.key === "ArrowRight") { e.preventDefault(); setSplit(splitRatio * 100 + 4); }
   });
 
-  // Scene progress ticks with smooth crossfade on manual click
+  // Sleek CWM2-style progress ticks
   const tickBtns = scenes.map((sc, idx) => {
     const b = button("", "reel-tick");
     b.setAttribute("aria-label", "Show " + sc.name);
@@ -692,6 +830,8 @@ function mountAmbientHero(hero) {
     ticksWrap?.append(b);
     return b;
   });
+
+  window.addEventListener("resize", () => { if (activeSource) paintHero(activeSource); }, {passive: true});
 
   function updateTicks(t) {
     let idx = 0;
@@ -723,17 +863,7 @@ function mountAmbientHero(hero) {
     });
   }
 
-  pauseBtn?.addEventListener("click", () => {
-    if (reel.paused) {
-      userPaused = false;
-      pauseBtn.textContent = "Pause";
-      reel.play().catch(() => {});
-    } else {
-      userPaused = true;
-      pauseBtn.textContent = "Play";
-      reel.pause();
-    }
-  });
+  pauseBtn?.addEventListener("click", toggleHeroPause);
 
   // Immediate poster render before video streams
   const posterImg = new Image();
@@ -785,21 +915,12 @@ function mountAmbientHero(hero) {
   }
 }
 
-/* Overview Showcase Film (preload="none" — 0 MB downloaded until user clicks Play) */
+/* Overview Film (preload="none" — 0 MB downloaded until user clicks Play) */
 function mountHero(film) {
   if (!film) return;
   const section = document.getElementById("film");
   const mount = document.getElementById("hero-mount");
-  const actions = document.getElementById("hero-actions");
   section.hidden = false;
-
-  const offline = location.protocol === "file:";
-  const dl = elem("a", "action-pill");
-  dl.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 19h16" stroke-linecap="round" stroke-linejoin="round"/></svg><span>${offline ? "Open film" : "Download film"}</span>`;
-  dl.href = film.src;
-  if (offline) { dl.target = "_blank"; dl.rel = "noopener"; }
-  else { dl.download = "Design2Real.mp4"; }
-  if (actions) actions.prepend(dl);
 
   const stage = elem("div", "film-stage");
   const v = elem("video");
@@ -810,8 +931,8 @@ function mountHero(film) {
   v.setAttribute("aria-label", "Design2Real overview film");
 
   const play = button("", "hero-play");
-  const playText = document.createTextNode("Play film");
-  play.append(elem("i"), playText);
+  play.setAttribute("aria-label", "Play overview film");
+  play.append(elem("i", "play-icon"));
 
   let prepared, request = 0;
   function prepare() {
@@ -830,7 +951,6 @@ function mountHero(film) {
 
   const start = async time => {
     const ticket = ++request;
-    playText.textContent = "Loading…";
     play.setAttribute("aria-busy", "true");
     try {
       await prepare();
@@ -842,21 +962,18 @@ function mountHero(film) {
     } catch {
       if (ticket === request) play.hidden = false;
     } finally {
-      if (ticket === request) {
-        playText.textContent = "Play film";
-        play.removeAttribute("aria-busy");
-      }
+      if (ticket === request) play.removeAttribute("aria-busy");
     }
   };
   cancelFilmStart = () => {
     ++request;
-    playText.textContent = "Play film";
     play.removeAttribute("aria-busy");
   };
   play.addEventListener("click", () => start());
   v.addEventListener("click", () => { if (!v.controls) start(); });
   v.addEventListener("play", () => { stage.classList.add("film-started"); play.hidden = true; v.controls = true; stopOthers(v); });
-  v.addEventListener("ended", () => { stage.classList.remove("film-started"); play.hidden = false; v.controls = false; v.load(); });
+  v.addEventListener("pause", () => { scheduleViewportSync(120); });
+  v.addEventListener("ended", () => { stage.classList.remove("film-started"); play.hidden = false; v.controls = false; v.load(); scheduleViewportSync(120); });
 
   if ("IntersectionObserver" in window) {
     const filmObs = new IntersectionObserver(ent => {
@@ -867,29 +984,7 @@ function mountHero(film) {
 
   stage.append(v, play);
   mount.append(stage);
-
-  if (film.chapters?.length) {
-    const wrap = elem("div", "film-chapters-wrap");
-    const bar = elem("div", "film-chapters");
-    bar.setAttribute("aria-label", "Skip to a film chapter");
-    const chapBtns = film.chapters.map(part => {
-      const b = button(part.label);
-      b.addEventListener("click", () => start(part.time));
-      bar.append(b);
-      return {btn: b, time: part.time};
-    });
-    v.addEventListener("timeupdate", () => {
-      const t = v.currentTime;
-      let activeIdx = -1;
-      for (let i = 0; i < chapBtns.length; i++) {
-        if (t + 0.15 >= chapBtns[i].time) activeIdx = i;
-      }
-      chapBtns.forEach((c, idx) => c.btn.classList.toggle("is-current", idx === activeIdx && !v.paused));
-    });
-    wrap.append(bar);
-    mount.append(wrap);
-  }
-  navLink("film", "Film");
+  navLink("film", "Overview");
 }
 
 /* 01 From Drawing to Room */
@@ -962,23 +1057,13 @@ function walks(list) {
   function show(i) {
     if (current) current.dispose();
     const entry = list[i], clip = entry.clip;
-    const words = objectCaptions(entry.prompts);
     current = paired(clip, [
       {label: "Generated walkthrough"},
       {label: "Object boxes"},
       {label: "Camera route"},
       {label: "Coarse model"}
-    ], "walk-grid", entry.title, words?.update).player;
-
-    const drawers = elem("div", "footer-drawers");
-    if (words) drawers.append(words.detail);
-    if (entry.firstPhoto) {
-      const first = elem("details", "opening-view");
-      first.append(elem("summary", "", "Opening frame"), picture(entry.firstPhoto));
-      drawers.append(first);
-    }
-    if (drawers.childNodes.length) body.replaceChildren(current.root, drawers);
-    else body.replaceChildren(current.root);
+    ], "walk-grid", entry.title).player;
+    body.replaceChildren(current.root);
   }
   const q = new URLSearchParams(location.search).get("view");
   const i = Math.max(0, list.findIndex(x => [x.slug, ...(x.aliases || [])].includes(q)));
@@ -1111,6 +1196,7 @@ function drawRoutes(section, entry) {
       }
     });
     const cap = elem("div", "mini-clay-title", "Coarse models");
+    grid.addEventListener("click", () => duo.player.toggleUserPlay());
     clayWrap.append(grid, cap);
     side.append(clayWrap);
   }
@@ -1166,17 +1252,6 @@ function drawMemory(section, entry) {
   layout.append(duo.player.root, side);
   section.append(layout);
 
-  const keys = elem("div", "keys");
-  const marks = entry.firstNativeFrame > 0
-    ? [["Start of return leg", 0], ["Return", entry.clip.frames - 1]]
-    : [["First visit", 0], ["Detour", Math.floor((entry.away + entry.back) / 2)], ["Return", entry.clip.frames - 1]];
-  for (const [word, frame] of marks) {
-    const b = button(word);
-    b.addEventListener("click", () => { duo.player.pause(); duo.player.jump(frame); });
-    keys.append(b);
-  }
-  section.append(keys);
-
   if (entry.pairs?.length) {
     const compared = elem("div", "object-pairs");
     for (const item of entry.pairs) {
@@ -1189,7 +1264,7 @@ function drawMemory(section, entry) {
       box.append(pair);
       compared.append(box);
     }
-    const detail = elem("details", "opening-view");
+    const detail = elem("details", "compare-drawer");
     detail.append(elem("summary", "", "Compare objects on return"), compared);
     section.append(detail);
   }
@@ -1203,18 +1278,7 @@ function variantEntry(entry) {
   const view = paired(entry.clip, entry.items, layout, entry.title, null, entry.boxOffset).player;
 
   const guides = entry.items.map(item => item.guides || entry.guides || []);
-  const toolbar = elem("div", "controls-toolbar");
-  let hasToolbar = false;
-
   if (guides.some(row => row.length)) {
-    const control = document.createElement("label");
-    control.className = "guide-toggle";
-    const input = document.createElement("input");
-    input.type = "checkbox";
-    input.checked = true;
-    control.append(input, document.createTextNode("Show object box"));
-    toolbar.append(control);
-    hasToolbar = true;
     const marks = Array.from(view.visual.querySelectorAll(".tile-surface"), (surface, p) =>
       guides[p].map(() => { const m = elem("span", "frame-corner"); surface.append(m); return m; })
     );
@@ -1222,31 +1286,16 @@ function variantEntry(entry) {
       for (const [p, row] of marks.entries()) {
         row.forEach((m, i) => {
           const r = guides[p][i][f];
-          m.hidden = !input.checked || !r;
+          m.hidden = !r;
           if (r) [m.style.left, m.style.top, m.style.width, m.style.height] = r.map(v => 100 * v + "%");
         });
       }
     };
-    input.addEventListener("change", () => show(view.frame));
     view.frameEvent = show;
     show(0);
   }
 
-  if (entry.boxOffset !== undefined) {
-    const legend = elem("div", "edit-key");
-    legend.append(elem("span", "", "Object boxes"), elem("span", "", "Generated"));
-    toolbar.append(legend);
-    hasToolbar = true;
-  }
-
-  if (hasToolbar) box.append(toolbar);
   box.append(view.root);
-
-  if (entry.opening) {
-    const more = elem("details", "opening-view");
-    more.append(elem("summary", "", "Shared starting view"), picture(entry.opening));
-    box.append(more);
-  }
   return {box, view};
 }
 

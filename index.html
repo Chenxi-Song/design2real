@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#070a10">
+<meta name="theme-color" content="#06080c">
 <title>Design2Real</title>
-<meta name="description" content="Design2Real: Floor plans and 3D proxies to controllable walkthrough video.">
-<link rel="preload" as="image" href="media/hero-reel.jpg" fetchpriority="high">
+<meta name="description" content="Design2Real: Controllable walkthrough video from floor plans and 3D proxies.">
+<link rel="preload" as="image" href="media/hero-reel.jpg?v=2" fetchpriority="high">
 <link rel="stylesheet" href="type/fonts.css">
-<link rel="stylesheet" href="assets/design.css">
-<script defer src="assets/catalog.js"></script>
-<script defer src="assets/project.js"></script>
+<link rel="stylesheet" href="assets/design.css?v=2">
+<script defer src="assets/catalog.js?v=2"></script>
+<script defer src="assets/project.js?v=2"></script>
 </head>
 <body>
 <a class="skip" href="#project">Skip to content</a>
@@ -23,7 +23,20 @@
 </header>
 
 <section class="reel" id="top" aria-labelledby="hero-title">
-  <div class="hero-grid page-width">
+  <div class="reel-stage-box">
+    <div class="reel-media" id="hero-media">
+      <img class="reel-poster" src="media/hero-reel.jpg?v=2" alt="Design2Real opening walkthrough preview" fetchpriority="high">
+      <canvas id="hero-canvas" width="960" height="720" aria-label="Interactive Object Boxes and generated walkthrough split reel"></canvas>
+      <video id="hero-reel" muted playsinline autoplay loop preload="auto" aria-hidden="true" tabindex="-1"></video>
+      <div class="reel-split" id="hero-split" style="--split: 52%;">
+        <span class="reel-badge reel-badge-left">Object boxes</span>
+        <div class="reel-handle" id="hero-handle" role="slider" tabindex="0" aria-label="Split divider" aria-valuemin="6" aria-valuemax="94" aria-valuenow="52"></div>
+        <span class="reel-badge reel-badge-right">Generated</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="reel-footer page-width">
     <div class="reel-copy">
       <h1 id="hero-title">Design2Real</h1>
       <p class="project-subtitle"><strong>Floor plans and 3D proxies to walkthrough video.</strong> Controllable camera trajectories, spatial memory, and reference-guided object appearance.</p>
@@ -46,56 +59,36 @@
         <span><sup>3</sup>Spellbrush</span>
       </p>
       <div class="hero-links">
-        <a class="project-link" href="#top" aria-label="arXiv paper (coming soon)">
+        <a class="project-link" href="#top" aria-label="arXiv paper">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.842 0a1 1 0 0 0-.922.608c-.153.369-.044.627.294 1.111l6.919 8.36-1.023 1.106a1.04 1.04 0 0 0 .003 1.423l1.23 1.313-5.44 6.444c-.28.3-.453.823-.297 1.199a1.025 1.025 0 0 0 .959.635.91.91 0 0 0 .689-.34l5.783-6.126 7.49 8.005a.85.85 0 0 0 .684.26.96.96 0 0 0 .877-.614c.158-.377-.017-.75-.306-1.14l-7.052-8.342 1.063-1.13a.963.963 0 0 0 .009-1.317L4.634.464S4.26.01 3.866 0zm0 .272h.017c.218.005.487.272.564.364l.01.011 10.169 10.99a.69.69 0 0 1-.007.946l-1.067 1.133-1.498-1.772-8.6-10.39c-.328-.472-.352-.619-.259-.842a.73.73 0 0 1 .67-.44zm14.341 1.57a.88.88 0 0 0-.655.242l-5.696 6.158 1.694 1.832 5.309-6.514c.325-.433.479-.66.325-1.029a1.12 1.12 0 0 0-.977-.689zm-7.656 12.282 1.319 1.414-5.786 6.13a.65.65 0 0 1-.496.26.75.75 0 0 1-.706-.467c-.112-.269.036-.687.244-.909l.01-.01z"/></svg>
           <span>arXiv</span>
         </a>
-        <a class="project-link" href="#top" aria-label="GitHub repository (coming soon)">
+        <a class="project-link" href="#top" aria-label="GitHub repository">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>
           <span>GitHub</span>
         </a>
-        <a class="project-link" href="#top" aria-label="Hugging Face models (coming soon)">
+        <a class="project-link" href="#top" aria-label="Hugging Face models">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.025 1.13c-5.77 0-10.449 4.647-10.449 10.378 0 1.112.178 2.181.503 3.185.064-.222.203-.444.416-.577a.96.96 0 0 1 .524-.15c.293 0 .584.124.84.284.278.173.48.408.71.694.226.282.458.611.684.951v-.014c.017-.324.106-.622.264-.874s.403-.487.762-.543c.3-.047.596.06.787.203s.31.313.4.467c.15.257.212.468.233.542.01.026.653 1.552 1.657 2.54.616.605 1.01 1.223 1.082 1.912.055.537-.096 1.059-.38 1.572.637.121 1.294.187 1.967.187.657 0 1.298-.063 1.921-.178-.287-.517-.44-1.041-.384-1.581.07-.69.465-1.307 1.081-1.913 1.004-.987 1.647-2.513 1.657-2.539.021-.074.083-.285.233-.542.09-.154.208-.323.4-.467a1.08 1.08 0 0 1 .787-.203c.359.056.604.29.762.543s.247.55.265.874v.015c.225-.34.457-.67.683-.952.23-.286.432-.52.71-.694.257-.16.547-.284.84-.285a.97.97 0 0 1 .524.151c.228.143.373.388.43.625l.006.04a10.3 10.3 0 0 0 .534-3.273c0-5.731-4.678-10.378-10.449-10.378M8.327 6.583a1.5 1.5 0 0 1 .713.174 1.487 1.487 0 0 1 .617 2.013c-.183.343-.762-.214-1.102-.094-.38.134-.532.914-.917.71a1.487 1.487 0 0 1 .69-2.803m7.486 0a1.487 1.487 0 0 1 .689 2.803c-.385.204-.536-.576-.916-.71-.34-.12-.92.437-1.103.094a1.487 1.487 0 0 1 1.33-2.187m-7.43 4.896c.96 0 2.138.742 3.642.742 1.503 0 2.681-.742 3.642-.742.54 0 .887.343.854.949-.074 1.353-1.454 3.491-4.496 3.491s-4.422-2.138-4.496-3.491c-.033-.606.314-.95.854-.95"/></svg>
           <span>Hugging Face</span>
-        </a>
-        <a class="project-link project-link-film" href="#film">
-          <span>Overview Film</span>
         </a>
       </div>
     </div>
 
-    <div class="reel-stage-wrap">
-      <div class="reel-media" id="hero-media">
-        <canvas id="hero-canvas" width="960" height="720" aria-label="Interactive Object Boxes and generated walkthrough split reel"></canvas>
-        <video id="hero-reel" muted playsinline autoplay loop preload="metadata" aria-hidden="true" tabindex="-1"></video>
-        <div class="reel-split" id="hero-split" style="--split: 46%;">
-          <span class="reel-badge reel-badge-left">Object Boxes</span>
-          <div class="reel-handle" id="hero-handle" role="slider" tabindex="0" aria-label="Object boxes and generated output split divider" aria-valuemin="6" aria-valuemax="94" aria-valuenow="46"></div>
-          <span class="reel-badge reel-badge-right">Generated</span>
-        </div>
-      </div>
-      <div class="reel-bar">
-        <span class="reel-scene-name" id="hero-scene-label">Courtyard &amp; tea room</span>
-        <div class="reel-controls">
-          <div class="reel-ticks" id="hero-ticks" role="group" aria-label="Choose a hero scene"></div>
-          <button class="reel-pause-btn" id="hero-pause" type="button">Pause</button>
-        </div>
+    <div class="reel-meta">
+      <span class="reel-scene-name" id="hero-scene-label">Courtyard &amp; tea room</span>
+      <div class="reel-controls">
+        <div class="reel-ticks" id="hero-ticks" role="group" aria-label="Choose a hero scene"></div>
+        <button class="reel-pause-btn" id="hero-pause" type="button">Pause</button>
       </div>
     </div>
   </div>
 </section>
 
 <main id="project">
-  <div id="latest-preview" aria-hidden="true"></div>
-
   <section id="film" class="film-section section-band band-white" aria-label="Design2Real overview film" hidden>
     <div class="page-width">
       <div class="film-head">
-        <div>
-          <p class="chapter-index">Overview</p>
-          <h2>Showcase Film</h2>
-        </div>
-        <div class="hero-actions" id="hero-actions"></div>
+        <h2>Overview</h2>
       </div>
       <div id="hero-mount"></div>
     </div>
@@ -110,7 +103,7 @@
       <strong>Design2Real</strong>
       <span>AGI Lab, Westlake University · Nanyang Technological University · Spellbrush</span>
     </div>
-    <a href="#top" class="back-top">Back to top ↑</a>
+    <a href="#top" class="back-top">Top ↑</a>
   </div>
 </footer>
 </body>
