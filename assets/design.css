@@ -402,7 +402,8 @@ h1, h2, h3 { color: var(--ink); }
   color: #f1f4f9;
   text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
 }
-.hero-authors a {
+.hero-authors a,
+.hero-authors .author-plain {
   text-decoration: none;
   border-bottom: 1px solid rgba(255, 255, 255, 0.30);
   padding-bottom: 1px;
