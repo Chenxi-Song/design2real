@@ -6,7 +6,7 @@ const topbar = document.getElementById("navbar");
 const players = new Set();
 const navItems = new Map();
 let cancelFilmStart;
-const ASSET_REV = "v=2";
+const ASSET_REV = "v=3";
 function assetUrl(url) {
   if (!url || !location.protocol.startsWith("http") || /^(?:data:|blob:|https?:)/i.test(url)) return url;
   return url + (url.includes("?") ? "&" : "?") + ASSET_REV;
@@ -656,7 +656,7 @@ function wipePlayer(entry) {
   return player;
 }
 
-/* Interactive CodeWorldModel-Style Split-Wipe Opening Hero Reel */
+/* Interactive 2x2 Synchronized Split-Wipe Opening Hero Reel (1536x864 native 1:1 canvas) */
 function mountAmbientHero(hero) {
   const heroSec = document.getElementById("top");
   const mediaEl = document.getElementById("hero-media");
@@ -664,34 +664,28 @@ function mountAmbientHero(hero) {
   const reel = document.getElementById("hero-reel");
   const splitEl = document.getElementById("hero-split");
   const handleEl = document.getElementById("hero-handle");
-  const ticksWrap = document.getElementById("hero-ticks");
-  const sceneLabel = document.getElementById("hero-scene-label");
+  const loopTrack = document.getElementById("hero-loop-track");
   const pauseBtn = document.getElementById("hero-pause");
   if (!heroSec || !canvas || !reel || !hero) return;
 
-  // 24.0s seamless crossfade loop (4 x 6.0s): optical 1.0s fades occur at 5..6s, 11..12s, 17..18s, and 23..24s!
-  const scenes = [
-    {name: "Courtyard & tea room", short: "Courtyard", seek: 0.04, winStart: 0.0, winEnd: 5.5},
-    {name: "Classical courtyard", short: "Classical Hall", seek: 6.0, winStart: 5.5, winEnd: 11.5},
-    {name: "Modern residence", short: "Modern Home", seek: 12.0, winStart: 11.5, winEnd: 17.5},
-    {name: "Cast-iron loft", short: "Cast-Iron Loft", seek: 18.0, winStart: 17.5, winEnd: 23.5},
-  ];
-  let splitRatio = 0.52;
+  let splitRatio = 0.38;
   let userPaused = false;
   let activeSource = null;
+  let enteredVideo = false;
 
-  // Offscreen snapshot buffer for smooth manual-click crossfade transitions
+  // Offscreen snapshot buffer for smooth initial entry & manual scrub crossfades
   const fadeSnap = document.createElement("canvas");
   let fadeStartMs = 0;
-  const FADE_DUR_MS = 420;
+  let fadeDurMs = 460;
 
-  function captureFadeSnapshot() {
-    if (!canvas.width || !canvas.height) return;
+  function captureFadeSnapshot(dur = 460) {
+    if (!canvas.width || !canvas.height || !activeSource) return;
     fadeSnap.width = canvas.width;
     fadeSnap.height = canvas.height;
     const sctx = fadeSnap.getContext("2d");
     if (sctx) {
       sctx.drawImage(canvas, 0, 0);
+      fadeDurMs = dur;
       fadeStartMs = performance.now();
     }
   }
@@ -701,41 +695,36 @@ function mountAmbientHero(hero) {
     const totalH = source.videoHeight || source.naturalHeight;
     if (!totalW || !totalH) return;
     activeSource = source;
-    const halfW = totalW / 2;
-    const rect = mediaEl.getBoundingClientRect();
-    const targetAspect = (rect.width > 0 && rect.height > 0) ? (rect.width / rect.height) : (4 / 3);
-    const cw = 960;
-    const ch = Math.max(500, Math.min(760, Math.round(cw / targetAspect)));
+
+    const isStackedVideo = totalH > totalW; // 1536x1728: top 1536x864 = Object Boxes 2x2, bottom 1536x864 = Generated 2x2
+    const cw = 1536;
+    const ch = 864;
     if (canvas.width !== cw || canvas.height !== ch) {
       canvas.width = cw;
       canvas.height = ch;
     }
 
-    // Object-fit cover crop biased slightly upward (0.32) so architecture & Object Box pills stay clear above footer
-    const srcAspect = halfW / totalH;
-    let sx = 0, sy = 0, sw = halfW, sh = totalH;
-    if (targetAspect > srcAspect) {
-      sh = halfW / targetAspect;
-      sy = (totalH - sh) * 0.32;
+    const ctx = getFastCtx(canvas);
+    if (isStackedVideo) {
+      const halfH = totalH / 2;
+      const splitSrcX = Math.round(totalW * splitRatio);
+      const splitDstX = Math.round(cw * splitRatio);
+      if (splitDstX > 0) {
+        ctx.drawImage(source, 0, 0, splitSrcX, halfH, 0, 0, splitDstX, ch);
+      }
+      if (splitDstX < cw) {
+        ctx.drawImage(source, splitSrcX, halfH, totalW - splitSrcX, halfH, splitDstX, 0, cw - splitDstX, ch);
+      }
     } else {
-      sw = totalH * targetAspect;
-      sx = (halfW - sw) * 0.5;
+      // Pre-composited 1536x864 poster before video stream arrives
+      ctx.drawImage(source, 0, 0, totalW, totalH, 0, 0, cw, ch);
     }
 
-    const ctx = getFastCtx(canvas);
-    const splitDst = Math.round(cw * splitRatio);
-    const splitSw = sw * splitRatio;
-    if (splitDst > 0) {
-      ctx.drawImage(source, sx, sy, splitSw, sh, 0, 0, splitDst, ch);
-    }
-    if (splitDst < cw) {
-      ctx.drawImage(source, halfW + sx + splitSw, sy, sw - splitSw, sh, splitDst, 0, cw - splitDst, ch);
-    }
     mediaEl.classList.add("canvas-ready");
     if (fadeStartMs > 0) {
       const elapsed = performance.now() - fadeStartMs;
-      if (elapsed < FADE_DUR_MS && fadeSnap.width === cw && fadeSnap.height === ch) {
-        const u = elapsed / FADE_DUR_MS;
+      if (elapsed < fadeDurMs && fadeSnap.width === cw && fadeSnap.height === ch) {
+        const u = elapsed / fadeDurMs;
         const prevAlpha = 1 - (u * u * (3 - 2 * u));
         ctx.save();
         ctx.globalAlpha = prevAlpha;
@@ -754,8 +743,8 @@ function mountAmbientHero(hero) {
     handleEl.setAttribute("aria-valuenow", String(Math.round(clamped)));
     const proxyLbl = splitEl.querySelector(".reel-badge-left");
     const outLbl = splitEl.querySelector(".reel-badge-right");
-    if (proxyLbl) proxyLbl.hidden = clamped < 18;
-    if (outLbl) outLbl.hidden = clamped > 82;
+    if (proxyLbl) proxyLbl.hidden = clamped < 14;
+    if (outLbl) outLbl.hidden = clamped > 86;
     if (activeSource) paintHero(activeSource);
   }
 
@@ -812,71 +801,38 @@ function mountAmbientHero(hero) {
     else if (e.key === "ArrowRight") { e.preventDefault(); setSplit(splitRatio * 100 + 4); }
   });
 
-  // Sleek CWM2-style progress ticks
-  const tickBtns = scenes.map((sc, idx) => {
-    const b = button("", "reel-tick");
-    b.setAttribute("aria-label", "Show " + sc.name);
-    b.title = sc.name;
-    if (idx === 0) b.setAttribute("aria-current", "true");
-    b.addEventListener("click", e => {
-      e.stopPropagation();
-      if (reel.readyState >= 1) {
-        captureFadeSnapshot();
-        reel.currentTime = sc.seek;
-        updateTicks(sc.seek);
-        if (reel.paused && !userPaused) reel.play().catch(() => {});
-      }
-    });
-    ticksWrap?.append(b);
-    return b;
+  loopTrack?.addEventListener("click", e => {
+    e.stopPropagation();
+    if (reel.readyState >= 1 && reel.duration > 0) {
+      const rect = loopTrack.getBoundingClientRect();
+      const frac = rect.width > 0 ? Math.min(0.98, Math.max(0, (e.clientX - rect.left) / rect.width)) : 0;
+      captureFadeSnapshot(460);
+      reel.currentTime = frac * reel.duration;
+      updateLoopProgress();
+      if (reel.paused && !userPaused) reel.play().catch(() => {});
+    }
   });
 
-  window.addEventListener("resize", () => { if (activeSource) paintHero(activeSource); }, {passive: true});
-
-  function updateTicks(t) {
-    let idx = 0;
-    let prog = 0;
-    if (t >= 23.5) {
-      idx = 0;
-      prog = (t - 23.5) / 6.0;
-    } else {
-      for (let i = 0; i < scenes.length; i++) {
-        if (t >= scenes[i].winStart && t < scenes[i].winEnd) {
-          idx = i;
-          const span = scenes[i].winEnd - scenes[i].winStart;
-          prog = i === 0 ? (t + 0.5) / 6.0 : (t - scenes[i].winStart) / span;
-          break;
-        }
-      }
-    }
-    prog = Math.min(1, Math.max(0, prog));
-    const sc = scenes[idx];
-    if (sceneLabel) sceneLabel.textContent = sc.name;
-    tickBtns.forEach((b, i) => {
-      if (i === idx) {
-        b.setAttribute("aria-current", "true");
-        b.style.setProperty("--tick-progress", prog.toFixed(3));
-      } else {
-        b.removeAttribute("aria-current");
-        b.style.removeProperty("--tick-progress");
-      }
-    });
+  function updateLoopProgress() {
+    const dur = reel.duration || 11.25;
+    const prog = dur > 0 ? Math.min(1, Math.max(0, (reel.currentTime || 0) / dur)) : 0;
+    loopTrack?.style.setProperty("--loop-progress", prog.toFixed(3));
   }
 
   pauseBtn?.addEventListener("click", toggleHeroPause);
 
-  // Immediate poster render before video streams
+  // Immediate poster render before video streams, then smooth 560ms crossfade on video entry
   const posterImg = new Image();
   posterImg.decoding = "async";
   posterImg.onload = () => {
     if (reel.readyState < 2) paintHero(posterImg);
   };
-  if (hero.poster) posterImg.src = hero.poster;
+  if (hero.poster) posterImg.src = assetUrl(hero.poster);
 
   function heroLoop() {
     if (!reel.paused && reel.readyState >= 2) {
       paintHero(reel);
-      updateTicks(reel.currentTime || 0);
+      updateLoopProgress();
       if (reel.requestVideoFrameCallback) reel.requestVideoFrameCallback(heroLoop);
       else requestAnimationFrame(heroLoop);
     }
@@ -889,8 +845,15 @@ function mountAmbientHero(hero) {
     }
   }
 
-  reel.addEventListener("loadeddata", () => { paintHero(reel); updateTicks(reel.currentTime || 0); });
-  reel.addEventListener("seeked", () => { paintHero(reel); updateTicks(reel.currentTime || 0); drainManualFade(); });
+  reel.addEventListener("loadeddata", () => {
+    if (!enteredVideo) {
+      enteredVideo = true;
+      captureFadeSnapshot(560);
+    }
+    paintHero(reel);
+    updateLoopProgress();
+  });
+  reel.addEventListener("seeked", () => { paintHero(reel); updateLoopProgress(); drainManualFade(); });
   reel.addEventListener("playing", () => { heroLoop(); });
 
   if (hero.src) {

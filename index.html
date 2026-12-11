@@ -6,11 +6,11 @@
 <meta name="theme-color" content="#06080c">
 <title>Design2Real</title>
 <meta name="description" content="Design2Real: Controllable walkthrough video from floor plans and 3D proxies.">
-<link rel="preload" as="image" href="media/hero-reel.jpg?v=2" fetchpriority="high">
+<link rel="preload" as="image" href="media/hero-reel.jpg?v=3" fetchpriority="high">
 <link rel="stylesheet" href="type/fonts.css">
-<link rel="stylesheet" href="assets/design.css?v=2">
-<script defer src="assets/catalog.js?v=2"></script>
-<script defer src="assets/project.js?v=2"></script>
+<link rel="stylesheet" href="assets/design.css?v=3">
+<script defer src="assets/catalog.js?v=3"></script>
+<script defer src="assets/project.js?v=3"></script>
 </head>
 <body>
 <a class="skip" href="#project">Skip to content</a>
@@ -25,12 +25,12 @@
 <section class="reel" id="top" aria-labelledby="hero-title">
   <div class="reel-stage-box">
     <div class="reel-media" id="hero-media">
-      <img class="reel-poster" src="media/hero-reel.jpg?v=2" alt="Design2Real opening walkthrough preview" fetchpriority="high">
-      <canvas id="hero-canvas" width="960" height="720" aria-label="Interactive Object Boxes and generated walkthrough split reel"></canvas>
+      <img class="reel-poster" src="media/hero-reel.jpg?v=3" alt="Design2Real 2x2 synchronized walkthrough preview" fetchpriority="high">
+      <canvas id="hero-canvas" width="1536" height="864" aria-label="Interactive 2x2 Object Boxes and generated walkthrough split reel"></canvas>
       <video id="hero-reel" muted playsinline autoplay loop preload="auto" aria-hidden="true" tabindex="-1"></video>
-      <div class="reel-split" id="hero-split" style="--split: 52%;">
+      <div class="reel-split" id="hero-split" style="--split: 38%;">
         <span class="reel-badge reel-badge-left">Object boxes</span>
-        <div class="reel-handle" id="hero-handle" role="slider" tabindex="0" aria-label="Split divider" aria-valuemin="6" aria-valuemax="94" aria-valuenow="52"></div>
+        <div class="reel-handle" id="hero-handle" role="slider" tabindex="0" aria-label="Split divider" aria-valuemin="6" aria-valuemax="94" aria-valuenow="38"></div>
         <span class="reel-badge reel-badge-right">Generated</span>
       </div>
     </div>
@@ -75,9 +75,10 @@
     </div>
 
     <div class="reel-meta">
-      <span class="reel-scene-name" id="hero-scene-label">Courtyard &amp; tea room</span>
       <div class="reel-controls">
-        <div class="reel-ticks" id="hero-ticks" role="group" aria-label="Choose a hero scene"></div>
+        <button class="reel-loop-track" id="hero-loop-track" type="button" aria-label="Restart synchronized walkthrough loop">
+          <span class="reel-loop-fill" id="hero-loop-fill"></span>
+        </button>
         <button class="reel-pause-btn" id="hero-pause" type="button">Pause</button>
       </div>
     </div>

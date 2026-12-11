@@ -161,52 +161,60 @@ h1, h2, h3 { color: var(--ink); }
 }
 
 /* ==========================================================================
-   CWM2 x WiW Fused Cinema Hero (Bounded 1480px Stage + Overlaid Title/Authors)
+   CWM2 x WiW Fused 2x2 Synchronized Cinema Hero (Max 720x405 per Tile)
    ========================================================================== */
+@keyframes heroStageReveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 .reel {
   color-scheme: dark;
   position: relative;
-  height: min(93svh, 830px);
-  min-height: 590px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: min(92svh, 810px);
   background: var(--hero-bg);
   color: #f3f5f9;
   overflow: hidden;
   isolation: isolate;
 }
 
-/* Bottom cinema gradient + bottom-left editorial scrim fusing typography into video */
+/* Bottom cinema gradient + bottom-left editorial scrim fusing typography into 2x2 video */
 .reel::after {
   content: "";
   position: absolute;
   z-index: 2;
   inset: auto 0 0;
-  height: 66%;
+  height: 60%;
   background:
     radial-gradient(
-      ellipse 68% 82% at 20% 100%,
-      rgba(6, 8, 12, 0.82) 0%,
-      rgba(6, 8, 12, 0.34) 52%,
+      ellipse 64% 84% at 18% 100%,
+      rgba(6, 8, 12, 0.84) 0%,
+      rgba(6, 8, 12, 0.36) 52%,
       rgba(6, 8, 12, 0) 78%
     ),
     linear-gradient(
       180deg,
       rgba(6, 8, 12, 0) 0%,
-      rgba(6, 8, 12, 0.46) 46%,
-      rgba(6, 8, 12, 0.88) 78%,
+      rgba(6, 8, 12, 0.42) 48%,
+      rgba(6, 8, 12, 0.88) 80%,
       #06080c 100%
     );
   pointer-events: none;
 }
 
-/* Edge-to-edge on standard laptops (<=1480px); strictly bounded on 1080p/2K/4K monitors */
+/* Exact 16:9 2x2 stage bounded at <=1440x810 so each video NEVER exceeds 720x405 CSS px */
 .reel-stage-box {
   position: relative;
-  width: min(100%, 1480px);
-  height: 100%;
+  width: min(100%, 1440px, calc(92svh * 16 / 9));
+  aspect-ratio: 16 / 9;
   margin: 0 auto;
+  flex-shrink: 0;
 }
 
-@media (min-width: 1500px) {
+@media (min-width: 1460px) {
   .reel-stage-box::after {
     content: "";
     position: absolute;
@@ -215,8 +223,8 @@ h1, h2, h3 { color: var(--ink); }
     background: linear-gradient(
       90deg,
       #06080c 0%,
-      rgba(6, 8, 12, 0) 6.5%,
-      rgba(6, 8, 12, 0) 93.5%,
+      rgba(6, 8, 12, 0) 5.5%,
+      rgba(6, 8, 12, 0) 94.5%,
       #06080c 100%
     );
     pointer-events: none;
@@ -232,18 +240,17 @@ h1, h2, h3 { color: var(--ink); }
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
+  animation: heroStageReveal 0.68s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Instant zero-JS poster showing right (Generated) half until canvas paints frame 0 */
+/* Instant 1:1 1536x864 pre-composited poster before canvas paints live video */
 .reel-poster {
   position: absolute;
-  top: 0;
-  left: -100%;
-  width: 200%;
+  inset: 0;
+  width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: right 32%;
-  transition: opacity 0.25s ease;
+  transition: opacity 0.42s ease;
 }
 .reel-media.canvas-ready .reel-poster {
   opacity: 0;
@@ -278,19 +285,19 @@ h1, h2, h3 { color: var(--ink); }
   position: absolute;
   top: 0;
   bottom: 0;
-  left: var(--split, 52%);
+  left: var(--split, 38%);
   width: 1.8px;
   margin-left: -0.9px;
   background: rgba(255, 255, 255, 0.92);
   box-shadow: 0 0 2px #ffffff, 0 0 20px rgba(167, 199, 255, 0.65);
-  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 58%, rgba(0, 0, 0, 0.14) 84%, transparent 97%);
-  mask-image: linear-gradient(180deg, #000 0%, #000 58%, rgba(0, 0, 0, 0.14) 84%, transparent 97%);
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 60%, rgba(0, 0, 0, 0.14) 85%, transparent 97%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 60%, rgba(0, 0, 0, 0.14) 85%, transparent 97%);
 }
 
 .reel-handle {
   position: absolute;
   top: 38%;
-  left: var(--split, 52%);
+  left: var(--split, 38%);
   width: 44px;
   height: 44px;
   margin: -22px 0 0 -22px;
@@ -482,44 +489,42 @@ h1, h2, h3 { color: var(--ink); }
 .reel-controls {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
 }
 
-.reel-ticks {
-  display: flex;
-  gap: 6px;
-}
-
-.reel-tick {
+.reel-loop-track {
   position: relative;
-  width: 30px;
+  width: 108px;
   height: 22px;
   padding: 0;
   border: 0;
   background: none;
 }
-.reel-tick::before,
-.reel-tick::after {
+.reel-loop-track::before {
   content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.30);
+  transition: background 0.15s ease;
+}
+.reel-loop-track:hover::before {
+  background: rgba(255, 255, 255, 0.50);
+}
+.reel-loop-fill {
   position: absolute;
   left: 0;
   top: 50%;
   height: 2px;
+  margin-top: -1px;
   border-radius: 999px;
-}
-.reel-tick::before {
-  right: 0;
-  background: rgba(255, 255, 255, 0.28);
-}
-.reel-tick:hover::before {
-  background: rgba(255, 255, 255, 0.62);
-}
-.reel-tick[aria-current="true"]::before {
-  background: rgba(255, 255, 255, 0.45);
-}
-.reel-tick[aria-current="true"]::after {
-  width: calc(var(--tick-progress, 0) * 100%);
+  width: calc(var(--loop-progress, 0) * 100%);
   background: #ffffff;
+  pointer-events: none;
 }
 
 .reel-pause-btn {
@@ -1454,20 +1459,45 @@ h3 {
 }
 
 @media (max-width: 760px) {
-  .reel { height: min(92svh, 720px); min-height: 540px; }
+  .reel {
+    display: block;
+    height: auto;
+    min-height: 0;
+    padding-top: 56px;
+  }
+  .reel::after {
+    display: none;
+  }
+  .reel-stage-box {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+  }
+  .reel-badge {
+    top: 10px;
+    font-size: 0.66rem;
+    padding: 3px 8px;
+  }
+  .reel-split::before {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .reel-handle { top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; }
+  .reel-handle::before { left: 8px; }
+  .reel-handle::after { right: 8px; }
   .reel-footer {
+    position: relative;
     flex-direction: column;
     align-items: flex-start;
-    gap: 16px;
-    padding-bottom: 24px;
+    gap: 14px;
+    padding: 18px 0 28px;
+  }
+  .reel h1 {
+    font-size: clamp(2.3rem, 9vw, 3rem);
   }
   .reel-meta {
     justify-items: start;
     text-align: left;
   }
-  .reel-handle { top: 34%; width: 36px; height: 36px; margin: -18px 0 0 -18px; }
-  .reel-handle::before { left: 8.5px; }
-  .reel-handle::after { right: 8.5px; }
 }
 
 @media (max-width: 640px) {
